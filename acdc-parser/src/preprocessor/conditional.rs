@@ -210,17 +210,12 @@ impl EvalValue {
                     return EvalValue::String(value.to_string());
                 }
 
-                // Try to parse as bool, f64, or evaluate as expression, otherwise return as string
+                // Parse as bool or f64, otherwise keep it as a string. Arithmetic
+                // isn't evaluated, so an operand such as `1 + 1` stays text, as in
+                // Asciidoctor.
                 s.parse::<bool>()
                     .map(EvalValue::Boolean)
                     .or_else(|_| s.parse::<f64>().map(EvalValue::Number))
-                    .or_else(|_| evalexpr::eval_float(&s).map(EvalValue::Number))
-                    .or_else(|_| {
-                        #[allow(clippy::cast_precision_loss)]
-                        evalexpr::eval_int(&s)
-                            .map(|v| v as f64)
-                            .map(EvalValue::Number)
-                    })
                     .unwrap_or_else(|_| EvalValue::String(s.into_owned()))
             }
             value @ (EvalValue::Number(_) | EvalValue::Boolean(_)) => value.clone(),
@@ -380,19 +375,22 @@ mod tests {
     }
 
     #[test]
-    fn test_ifeval_simple_math() -> Result<(), Error> {
+    fn ifeval_does_not_evaluate_arithmetic() -> Result<(), Error> {
         let line = "ifeval::[1 + 1 == 2]";
         let conditional = parse_line(line, 1, 0, None)?;
         assert!(
             matches!(&conditional, Conditional { condition: Condition::Ifeval(ifeval), content: None } if ifeval.left == EvalValue::String("1 + 1".to_string()) && ifeval.operator == Operator::Equal && ifeval.right == EvalValue::String("2".to_string()))
         );
-        assert!(conditional.is_true(
-            &DocumentAttributes::default(),
-            &mut String::new(),
-            1,
-            0,
-            None
-        )?);
+        assert!(matches!(
+            conditional.is_true(
+                &DocumentAttributes::default(),
+                &mut String::new(),
+                1,
+                0,
+                None
+            ),
+            Err(Error::InvalidIfEvalDirectiveMismatchedTypes(..))
+        ));
         Ok(())
     }
 
